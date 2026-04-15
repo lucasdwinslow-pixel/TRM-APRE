@@ -6,14 +6,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>TRM APRE</title>
-<script>
-// Load jsPDF async so it never blocks page render on slow mobile connections
-(function(){
-  var s=document.createElement('script');
-  s.src='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
-  s.async=true; document.head.appendChild(s);
-})();
-</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <style>
 :root {
   --lime:#b8ff57; --lime-dim:#8ed43c;
@@ -173,6 +167,9 @@ body{background:var(--black);color:var(--white);font-family:-apple-system,'SF Pr
 </head>
 <body>
 
+<!-- Hidden QR generator -->
+<div id="qr_canvas_wrap" style="position:absolute;left:-9999px;top:-9999px;width:200px;height:200px"></div>
+
 <!-- HEADER -->
 <div class="hdr">
   <div class="logo-row">
@@ -186,9 +183,10 @@ body{background:var(--black);color:var(--white);font-family:-apple-system,'SF Pr
     <div class="pill" id="p6" onclick="setProto('apre6')"><div class="pill-name">APRE 6</div><div class="pill-wk">Wks 10–16</div></div>
     <div class="pill" id="p3" onclick="setProto('apre3')"><div class="pill-name">APRE 3</div><div class="pill-wk">Wks 16+</div></div>
   </div>
-  <div class="nav">
+    <div class="nav">
     <button class="nb on" onclick="goTab('calc',this)">Calculator</button>
     <button class="nb" onclick="goTab('workouts',this)">Workouts</button>
+    <button class="nb" onclick="goTab('history',this)">6-Wk Block</button>
     <button class="nb" onclick="goTab('timeline',this)">Progression</button>
     <button class="nb" onclick="goTab('ref',this)">Reference</button>
   </div>
@@ -202,6 +200,14 @@ body{background:var(--black);color:var(--white);font-family:-apple-system,'SF Pr
     <div class="phase-badge">
       <span class="phase-lbl" id="phLbl">Hypertrophy / Tissue Loading</span>
       <span class="phase-wk" id="phWk">Weeks 6–10 post-op</span>
+    </div>
+    <div id="wk_banner" style="display:none;background:rgba(184,255,87,.07);border:1px solid rgba(184,255,87,.2);border-radius:8px;padding:10px 13px;margin-bottom:13px">
+      <div style="font-size:9px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--lime);margin-bottom:6px">📋 LOADED FROM LAST SESSION — WEEK <span id="wk_num_banner">1</span> OF 6</div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <div id="wk_ke_hint" style="display:none;font-size:11px;color:#aaa">KE Set 3 start: <span style="color:var(--lime);font-family:monospace;font-weight:700" id="wk_ke_hint_val">—</span></div>
+        <div id="wk_lp_hint" style="display:none;font-size:11px;color:#aaa">LP Set 3 start: <span style="color:var(--blue);font-family:monospace;font-weight:700" id="wk_lp_hint_val">—</span></div>
+      </div>
+      <div style="font-size:10px;color:var(--muted);margin-top:5px">These are carry-forward recommendations from last week. Adjust if clinically indicated.</div>
     </div>
 
     <!-- KE -->
@@ -255,6 +261,12 @@ body{background:var(--black);color:var(--white);font-family:-apple-system,'SF Pr
     <div id="w_content" class="hidden"></div>
   </div>
 
+  <!-- HISTORY TAB -->
+  <div id="tab_history" class="hidden">
+    <div style="height:12px"></div>
+    <div id="histContent"></div>
+  </div>
+
   <!-- TIMELINE TAB -->
   <div id="tab_timeline" class="hidden">
     <div style="height:12px"></div>
@@ -306,8 +318,8 @@ body{background:var(--black);color:var(--white);font-family:-apple-system,'SF Pr
   <div id="sheet_form">
     <div class="g2" style="margin-bottom:10px">
       <div>
-        <label style="display:block;font-size:9px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#555;margin-bottom:5px">Patient Name</label>
-        <input id="s_name" class="sinp" type="text" placeholder="First Last">
+        <label style="display:block;font-size:9px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#555;margin-bottom:5px">Patient Code</label>
+        <input id="s_name" class="sinp" type="text" placeholder="e.g. PT-001">
       </div>
       <div>
         <label style="display:block;font-size:9px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#555;margin-bottom:5px">Date</label>
@@ -316,19 +328,22 @@ body{background:var(--black);color:var(--white);font-family:-apple-system,'SF Pr
     </div>
     <div class="g2" style="margin-bottom:16px">
       <div>
-        <label style="display:block;font-size:9px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#555;margin-bottom:5px">Weeks Post-Op</label>
-        <input id="s_weeks" class="sinp" type="number" inputmode="numeric" placeholder="e.g. 8">
+        <label style="display:block;font-size:9px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#555;margin-bottom:5px">Week of Block (1–6)</label>
+        <input id="s_weeks" class="sinp" type="number" inputmode="numeric" placeholder="e.g. 2" min="1" max="6">
       </div>
       <div>
         <label style="display:block;font-size:9px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#555;margin-bottom:5px">Therapist</label>
         <input id="s_therapist" class="sinp" type="text" placeholder="Your name">
       </div>
     </div>
-    <button class="sheet-btn" onclick="genPDF()">&#x2197; Open PDF Preview</button>
+    <button class="sheet-btn" onclick="genPDF()">&#x2197; Export PDF + QR Code</button>
   </div>
 </div>
 
 <script>
+// ── CONFIG — update this after Vercel deployment ──────────────────────────────
+var APP_URL = window.location.origin + window.location.pathname;
+
 // ── DATA ──────────────────────────────────────────────────────────────────────
 var PROTO = {
   apre10:{name:"APRE 10",phase:"Hypertrophy / Tissue Loading",wk:"Weeks 6-10 post-op",s1r:10,s2r:10,
@@ -397,6 +412,197 @@ var S = {
   ke:{ww:null,s3r:null,s4r:null,s4w:null,rm:null,nextw:null},
   lp:{ww:null,s3r:null,s4r:null,s4w:null,rm:null,nextw:null}
 };
+
+// ── SESSION STATE (week block tracking) ───────────────────────────────────────
+var SESSION = {
+  currentWeek: 1,
+  patCode: "",
+  hist_ke: [null,null,null,null,null,null],  // 1RM per week (6 weeks)
+  hist_lp: [null,null,null,null,null,null],
+  prevKEw: null,   // carry-forward Set 3 weight
+  prevLPw: null,
+  loadedFromQR: false
+};
+
+// ── QR / URL PARAM LOADING ────────────────────────────────────────────────────
+function loadFromURL(){
+  var params = new URLSearchParams(window.location.search);
+  var s = params.get("s");
+  if(!s) return;
+  try {
+    var data = JSON.parse(atob(s));
+    if(data.proto && PROTO[data.proto]) { proto = data.proto; }
+    SESSION.currentWeek = Math.min((data.wk||1)+1, 6);
+    SESSION.hist_ke = data.hke || [null,null,null,null,null,null];
+    SESSION.hist_lp = data.hlp || [null,null,null,null,null,null];
+    SESSION.prevKEw = data.ke_nw || null;
+    SESSION.prevLPw = data.lp_nw || null;
+    SESSION.loadedFromQR = true;
+
+    // Update protocol pills
+    document.getElementById("p10").classList.toggle("on", proto==="apre10");
+    document.getElementById("p6").classList.toggle("on",  proto==="apre6");
+    document.getElementById("p3").classList.toggle("on",  proto==="apre3");
+    document.getElementById("phLbl").textContent = PROTO[proto].phase;
+    document.getElementById("phWk").textContent  = PROTO[proto].wk;
+
+    // Show carry-forward banner
+    var banner = document.getElementById("wk_banner");
+    document.getElementById("wk_num_banner").textContent = SESSION.currentWeek;
+    banner.style.display = "block";
+    if(SESSION.prevKEw){
+      document.getElementById("wk_ke_hint").style.display="block";
+      document.getElementById("wk_ke_hint_val").textContent = fw(SESSION.prevKEw)+" lbs";
+    }
+    if(SESSION.prevLPw){
+      document.getElementById("wk_lp_hint").style.display="block";
+      document.getElementById("wk_lp_hint_val").textContent = fw(SESSION.prevLPw)+" lbs";
+    }
+
+    // Pre-fill week in sheet
+    var swk = document.getElementById("s_weeks");
+    if(swk) swk.value = SESSION.currentWeek;
+
+    // Pre-fill working weights as a hint
+    if(SESSION.prevKEw){ var kww=document.getElementById("ke_ww"); if(kww) kww.value=fw(SESSION.prevKEw); calc("ke"); }
+    if(SESSION.prevLPw){ var lpww=document.getElementById("lp_ww"); if(lpww) lpww.value=fw(SESSION.prevLPw); calc("lp"); }
+
+    drawHistory();
+  } catch(e){ console.warn("QR decode failed",e); }
+}
+
+// ── BUILD QR URL ──────────────────────────────────────────────────────────────
+function buildQRPayload(){
+  var wkNum = parseInt(document.getElementById("s_weeks").value)||SESSION.currentWeek;
+  var hke = SESSION.hist_ke.slice();
+  var hlp = SESSION.hist_lp.slice();
+  if(S.ke.rm && wkNum>=1 && wkNum<=6) hke[wkNum-1] = Math.round(S.ke.rm);
+  if(S.lp.rm && wkNum>=1 && wkNum<=6) hlp[wkNum-1] = Math.round(S.lp.rm);
+  var payload = {
+    wk: wkNum,
+    proto: proto,
+    ke_nw: S.ke.nextw ? Math.round(S.ke.nextw) : null,
+    lp_nw: S.lp.nextw ? Math.round(S.lp.nextw) : null,
+    hke: hke,
+    hlp: hlp
+  };
+  return APP_URL + "?s=" + btoa(JSON.stringify(payload));
+}
+
+// ── GENERATE QR DATA URL (returns promise) ────────────────────────────────────
+function makeQRDataURL(url){
+  return new Promise(function(resolve){
+    var wrap = document.getElementById("qr_canvas_wrap");
+    wrap.innerHTML = "";
+    try {
+      var qr = new QRCode(wrap, {
+        text: url,
+        width: 180,
+        height: 180,
+        colorDark: "#000000",
+        colorLight: "#ffffff",
+        correctLevel: QRCode.CorrectLevel.M
+      });
+      setTimeout(function(){
+        var img = wrap.querySelector("img");
+        var canvas = wrap.querySelector("canvas");
+        if(img && img.src){ resolve(img.src); }
+        else if(canvas){ resolve(canvas.toDataURL("image/png")); }
+        else { resolve(null); }
+      }, 120);
+    } catch(e){ resolve(null); }
+  });
+}
+
+// ── HISTORY DRAW ──────────────────────────────────────────────────────────────
+function drawHistory(){
+  var wkNum = SESSION.currentWeek;
+  var hke = SESSION.hist_ke.slice();
+  var hlp = SESSION.hist_lp.slice();
+  // Insert current session into preview if available
+  if(S.ke.rm) hke[wkNum-1] = Math.round(S.ke.rm);
+  if(S.lp.rm) hlp[wkNum-1] = Math.round(S.lp.rm);
+
+  var hasAny = hke.some(function(v){return v!==null;}) || hlp.some(function(v){return v!==null;});
+
+  var html = '<div class="stitle">6-Week Block — 1RM Progression</div>';
+
+  if(!hasAny && !SESSION.loadedFromQR){
+    html += '<div class="card"><div class="cb" style="text-align:center;padding:28px 16px">'
+      +'<div style="font-size:30px;margin-bottom:10px">📊</div>'
+      +'<div style="font-size:12px;color:var(--muted);line-height:1.7">No history yet.<br>Complete Week 1 and export a PDF.<br>Scan the QR next session to see your block progress here.</div>'
+      +'</div></div>';
+  } else {
+    // Summary table
+    html += '<div style="background:var(--card);border:1px solid var(--border);border-radius:12px;overflow:hidden;margin-bottom:12px">';
+    html += '<div style="padding:10px 14px;background:#161616;border-bottom:1px solid var(--border);font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)">Estimated 1RM by Week</div>';
+    html += '<table style="width:100%;border-collapse:collapse"><thead><tr>'
+      +'<th style="font-size:9px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);padding:8px 14px;text-align:left">Exercise</th>';
+    for(var w=1;w<=6;w++){
+      var isCur = w===wkNum;
+      html += '<th style="font-size:9px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:'+(isCur?'var(--lime)':'var(--muted)')+';padding:8px 6px;text-align:center">Wk'+w+(isCur?' ●':''  )+'</th>';
+    }
+    html += '</tr></thead><tbody>';
+
+    // KE row
+    html += '<tr><td style="padding:10px 14px;font-size:12px;font-weight:700;color:var(--lime)">KE</td>';
+    for(var w=1;w<=6;w++){
+      var val = hke[w-1];
+      var isCur = w===wkNum;
+      var prev = w>1?hke[w-2]:null;
+      var delta = (val!==null&&prev!==null)?(val-prev):null;
+      var dStr = delta!==null?('<span style="font-size:9px;color:'+(delta>0?'var(--lime)':delta<0?'var(--red)':'var(--muted)')+'"> '+(delta>0?'+':'')+delta+'</span>'):'';
+      html += '<td style="padding:10px 6px;text-align:center;font-family:monospace;font-size:'+(isCur?'14px':'12px')+';font-weight:'+(isCur?'800':'400')+';color:'+(val!==null?(isCur?'var(--lime)':'#aaa'):'#333')+'">'+(val!==null?val+'<br>'+dStr:'—')+'</td>';
+    }
+    html += '</tr>';
+
+    // LP row
+    html += '<tr><td style="padding:10px 14px;font-size:12px;font-weight:700;color:var(--blue)">LP</td>';
+    for(var w=1;w<=6;w++){
+      var val = hlp[w-1];
+      var isCur = w===wkNum;
+      var prev = w>1?hlp[w-2]:null;
+      var delta = (val!==null&&prev!==null)?(val-prev):null;
+      var dStr = delta!==null?('<span style="font-size:9px;color:'+(delta>0?'var(--lime)':delta<0?'var(--red)':'var(--muted)')+'"> '+(delta>0?'+':'')+delta+'</span>'):'';
+      html += '<td style="padding:10px 6px;text-align:center;font-family:monospace;font-size:'+(isCur?'14px':'12px')+';font-weight:'+(isCur?'800':'400')+';color:'+(val!==null?(isCur?'var(--blue)':'#aaa'):'#333')+'">'+(val!==null?val+'<br>'+dStr:'—')+'</td>';
+    }
+    html += '</tr>';
+
+    html += '</tbody></table></div>';
+
+    // Visual bar chart (simple)
+    var maxRM = 0;
+    hke.concat(hlp).forEach(function(v){if(v&&v>maxRM)maxRM=v;});
+    if(maxRM>0){
+      html += '<div style="background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:12px">';
+      html += '<div style="font-size:9px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-bottom:10px">Progress Bars</div>';
+      ['ke','lp'].forEach(function(ex){
+        var hist = ex==='ke'?hke:hlp;
+        var col = ex==='ke'?'var(--lime)':'var(--blue)';
+        var lbl = ex==='ke'?'Knee Extension':'Leg Press';
+        html += '<div style="margin-bottom:10px"><div style="font-size:10px;font-weight:700;color:'+col+';margin-bottom:5px">'+lbl+'</div>';
+        html += '<div style="display:flex;align-items:flex-end;gap:4px;height:50px">';
+        for(var w=1;w<=6;w++){
+          var val = hist[w-1];
+          var h = val?Math.max(8,Math.round((val/maxRM)*46)):4;
+          var isCur = w===wkNum;
+          html += '<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:2px">';
+          html += '<div style="width:100%;height:'+h+'px;background:'+(val?(isCur?col:'rgba(255,255,255,.15)'):'#1e1e1e')+';border-radius:3px 3px 0 0;transition:height .3s"></div>';
+          html += '<div style="font-size:8px;color:'+(isCur?col:'var(--muted)')+'">W'+w+'</div>';
+          html += '</div>';
+        }
+        html += '</div></div>';
+      });
+      html += '</div>';
+    }
+
+    // Tip
+    html += '<div style="font-size:10px;color:#333;line-height:1.7;margin-top:4px">Data carries forward via QR code on each PDF export.<br>'
+      +'<span style="color:var(--lime)">●</span> = current week</div>';
+  }
+
+  document.getElementById("histContent").innerHTML = html;
+}
 
 // ── HELPERS ───────────────────────────────────────────────────────────────────
 function r5(v){ return Math.round(v/2.5)*2.5; }
@@ -580,6 +786,8 @@ function drawWorkouts(){
     +'<div class="wcard"><div class="wday">Workout 3 — End of Week <span class="wtag">'+Math.round(pp.w3p*100)+'% 1RM</span></div>'+w3+'</div>'
     +'<div style="font-size:10px;color:#333;line-height:1.7;margin-top:4px">Companion exercises are suggestions — adjust to patient tolerance.<br>'
     +'<span style="color:var(--lime)">Green</span> = Knee Extension · <span style="color:var(--blue)">Blue</span> = Leg Press loads.</div>';
+
+  drawHistory();
 }
 
 // ── FAB ───────────────────────────────────────────────────────────────────────
@@ -617,10 +825,11 @@ function setProto(p){
   drawTimeline(); drawRef();
 }
 function goTab(t, el){
-  ["calc","workouts","timeline","ref"].forEach(function(x){ document.getElementById("tab_"+x).classList.add("hidden"); });
+  ["calc","workouts","history","timeline","ref"].forEach(function(x){ document.getElementById("tab_"+x).classList.add("hidden"); });
   document.querySelectorAll(".nb").forEach(function(b){ b.classList.remove("on"); });
   document.getElementById("tab_"+t).classList.remove("hidden");
   el.classList.add("on");
+  if(t==="history") drawHistory();
 }
 function resetAll(){
   ["ke","lp"].forEach(function(ex){
@@ -675,7 +884,7 @@ function drawRef(){
 }
 
 // ── PDF ───────────────────────────────────────────────────────────────────────
-function genPDF(){
+async function genPDF(){
   if(typeof window.jspdf === 'undefined'){ alert("PDF library not loaded. Check your internet connection."); return; }
   var jsPDF = window.jspdf.jsPDF;
   var pp = PROTO[proto];
@@ -683,10 +892,14 @@ function genPDF(){
   var hasKE=!!keRM, hasLP=!!lpRM;
   if(!keRM && !lpRM){ alert("Complete the APRE calculator first."); return; }
 
-  var patName  = document.getElementById("s_name").value || "Patient";
-  var patDate  = document.getElementById("s_date").value || (new Date().toLocaleDateString());
-  var patWeeks = document.getElementById("s_weeks").value || "--";
-  var therapist= document.getElementById("s_therapist").value || "--";
+  var patCode   = document.getElementById("s_name").value || "PT-???";
+  var patDate   = document.getElementById("s_date").value || (new Date().toLocaleDateString());
+  var wkOfBlock = document.getElementById("s_weeks").value || SESSION.currentWeek;
+  var therapist = document.getElementById("s_therapist").value || "--";
+
+  // Build QR
+  var qrURL = buildQRPayload();
+  var qrDataURL = await makeQRDataURL(qrURL);
 
   var doc = new jsPDF({orientation:"portrait",unit:"mm",format:"letter"});
   var W=215.9, H=279.4;
@@ -737,11 +950,11 @@ function genPDF(){
   sDraw(BRD); doc.setLineWidth(0.3); doc.roundedRect(14,y,W-28,18,2,2,"S");
   sFill(LIM); doc.roundedRect(14,y,3,18,1,1,"F");
   var infoW=(W-28)/4;
-  ["PATIENT","DATE","WEEKS POST-OP","THERAPIST"].forEach(function(lb,i){
+  ["CODE","DATE","BLOCK WEEK","THERAPIST"].forEach(function(lb,i){
     var x=17+6+infoW*i;
     doc.setFontSize(6); doc.setFont("helvetica","bold"); sRGB(MUT); doc.text(lb,x,y+7);
     doc.setFontSize(9.5); doc.setFont("helvetica","bold"); sRGB(WHT);
-    doc.text([patName,patDate,patWeeks+" wks",therapist][i], x, y+14);
+    doc.text([patCode,patDate,"Week "+wkOfBlock+" / 6",therapist][i], x, y+14);
   });
   y+=24;
 
@@ -926,11 +1139,11 @@ function genPDF(){
       doc.setFontSize(8); doc.setFont("helvetica","normal"); sRGB(LIM);
       doc.text("Personalized ACL strength program based on today's APRE testing.",8,22);
       doc.setFontSize(7); sRGB(MUT);
-      doc.text(patName+"  |  "+patDate+"  |  "+patWeeks+" wks post-op  |  "+pp.name, 8, 28);
+      doc.text(patCode+"  |  "+patDate+"  |  Block Week "+wkOfBlock+" / 6  |  "+pp.name, 8, 28);
     } else {
       doc.setFontSize(14); doc.setFont("helvetica","bold"); sRGB(WHT); doc.text("YOUR TRAINING PLAN",8,14);
       doc.setFontSize(7); doc.setFont("helvetica","normal"); sRGB(MUT);
-      doc.text(patName+"  |  "+patDate+"  |  "+pp.name, 8, 22);
+      doc.text(patCode+"  |  "+patDate+"  |  "+pp.name, 8, 22);
       doc.setFontSize(7); sRGB(LIM); doc.text("Continued...", 8, 28);
     }
     y = 38;
@@ -1082,6 +1295,54 @@ function genPDF(){
   doc.text("Warm up 5-10 min before each session (bike, walk, or as directed by your therapist).",18,y+13);
   doc.text("Stop if you experience sharp pain. Mild muscle fatigue is normal — joint pain is not.",18,y+19);
   doc.text("Contact your therapist if something feels wrong or weights seem too heavy or too light.",18,y+25);
+  y+=32;
+
+  // ── QR CODE — Next Session Carry-Forward ──
+  needRoom(50);
+  var qrBoxH = 46;
+  sFill([8,14,4]); doc.roundedRect(14,y,W-28,qrBoxH,2,2,"F");
+  sDraw([50,90,20]); doc.setLineWidth(0.4); doc.roundedRect(14,y,W-28,qrBoxH,2,2,"S");
+  sFill(LIM); doc.rect(14,y,3.5,qrBoxH,"F");
+
+  // QR title and instructions
+  doc.setFontSize(8); doc.setFont("helvetica","bold"); sRGB(LIM);
+  doc.text("SCAN FOR NEXT SESSION", 22, y+8);
+  doc.setFontSize(6.5); doc.setFont("helvetica","normal"); sRGB([175,215,130]);
+  doc.text("Scan this QR code on Week "+(parseInt(wkOfBlock)+1)+" to pre-load carry-forward weights", 22, y+14);
+  doc.setFontSize(6); sRGB(MUT);
+  doc.text("No patient data is stored — codes contain only weights and protocol.", 22, y+19);
+
+  // Week carry-forward info text
+  var nextWk = parseInt(wkOfBlock)+1;
+  if(nextWk <= 6){
+    var keNext = S.ke.nextw ? fw(S.ke.nextw)+" lbs" : "--";
+    var lpNext = S.lp.nextw ? fw(S.lp.nextw)+" lbs" : "--";
+    doc.setFontSize(7); doc.setFont("helvetica","bold");
+    if(hasKE){ sRGB(LIM); doc.text("Wk "+nextWk+" KE Set 3: "+keNext, 22, y+27); }
+    if(hasLP){ sRGB(BLU); doc.text("Wk "+nextWk+" LP Set 3: "+lpNext, 22, y+(hasKE?33:27)); }
+  } else {
+    doc.setFontSize(7); doc.setFont("helvetica","bold"); sRGB(GLD);
+    doc.text("Block complete! Reassess protocol — consider advancing to "+
+      (proto==="apre10"?"APRE 6":proto==="apre6"?"APRE 3":"RTS testing")+".", 22, y+27);
+  }
+
+  // Embed QR image
+  if(qrDataURL){
+    try {
+      var qrSize = 36;
+      var qrX = W - 14 - qrSize;
+      var qrY = y + (qrBoxH-qrSize)/2;
+      // White background behind QR
+      sFill([255,255,255]); doc.roundedRect(qrX-1, qrY-1, qrSize+2, qrSize+2, 1, 1, "F");
+      doc.addImage(qrDataURL, "PNG", qrX, qrY, qrSize, qrSize);
+    } catch(e){ /* QR embed failed silently */ }
+  } else {
+    // Fallback: show URL text if QR unavailable
+    doc.setFontSize(5.5); doc.setFont("helvetica","normal"); sRGB(MUT);
+    var shortUrl = qrURL.length > 60 ? qrURL.substring(0,57)+"..." : qrURL;
+    doc.text("URL: "+shortUrl, 22, y+39);
+  }
+  y += qrBoxH + 4;
 
   // ── Fix page numbers now that we know total ──
   var totalPg = 1 + athletePageCount;
@@ -1098,49 +1359,51 @@ function genPDF(){
 }
 
 // ── INIT ──────────────────────────────────────────────────────────────────────
-document.addEventListener("DOMContentLoaded", function(){
+drawSets("ke",0);
+drawSets("lp",0);
+drawTimeline();
+drawRef();
+drawHistory();
+loadFromURL();
 
-  drawSets("ke",0);
-  drawSets("lp",0);
-  drawTimeline();
-  drawRef();
-
-  // pre-fill date
+// pre-fill date in sheet after DOM ready
+(function(){
   var t = new Date();
   var el = document.getElementById("s_date");
   if(el) el.value = (t.getMonth()+1)+"/"+t.getDate()+"/"+t.getFullYear();
+})();
 
-  // ── MOBILE-ROBUST INPUT BINDING ──────────────────────────────────────────
-  // Bind every relevant event on every input so iOS never misses a keystroke
-  var EVENTS = ["input","change","keyup","keydown","blur","paste","cut"];
+// ── MOBILE-ROBUST INPUT BINDING ───────────────────────────────────────────────
+// On iOS, oninput on number inputs fires only after keyboard dismiss.
+// Using addEventListener with multiple events on text inputs is far more reliable.
+(function(){
+  var EVENTS = ["input","change","keyup","blur","paste"];
   function bind(id, ex){
     var el = document.getElementById(id);
     if(!el) return;
     EVENTS.forEach(function(evt){
-      el.addEventListener(evt, function(){ setTimeout(function(){ calc(ex); }, 0); }, {passive:true});
+      el.addEventListener(evt, function(){ calc(ex); }, {passive:true});
     });
   }
   bind("ke_ww","ke"); bind("ke_s3","ke"); bind("ke_s4","ke");
   bind("lp_ww","lp"); bind("lp_s3","lp"); bind("lp_s4","lp");
 
-  // Belt-and-suspenders: poll every 300ms while any input is focused
+  // Belt-and-suspenders: poll every 400ms while any input is focused
   var pollTimer = null;
-  function startPoll(ex){ stopPoll(); pollTimer = setInterval(function(){ calc(ex); }, 300); }
+  function startPoll(ex){
+    stopPoll();
+    pollTimer = setInterval(function(){ calc(ex); }, 400);
+  }
   function stopPoll(){ if(pollTimer){ clearInterval(pollTimer); pollTimer=null; } }
   ["ke_ww","ke_s3","ke_s4"].forEach(function(id){
     var el=document.getElementById(id);
-    if(!el) return;
-    el.addEventListener("focus", function(){ startPoll("ke"); });
-    el.addEventListener("blur",  stopPoll);
+    if(el){ el.addEventListener("focus",function(){ startPoll("ke"); }); el.addEventListener("blur",stopPoll); }
   });
   ["lp_ww","lp_s3","lp_s4"].forEach(function(id){
     var el=document.getElementById(id);
-    if(!el) return;
-    el.addEventListener("focus", function(){ startPoll("lp"); });
-    el.addEventListener("blur",  stopPoll);
+    if(el){ el.addEventListener("focus",function(){ startPoll("lp"); }); el.addEventListener("blur",stopPoll); }
   });
-
-});
+})();
 </script>
 </body>
 </html>
